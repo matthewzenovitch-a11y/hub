@@ -48,7 +48,7 @@ button:disabled{background:#7a8a82;cursor:wait}
 <script>
 (function(){
 "use strict";
-var META={"v":1,"it":600000,"salt":"+SRTV40elFn/kV9u7QJAdg==","gz":true,"iv":["eXPBjjziVxKzIrmz","9/5kPEF18Kb9cT3d","bWweW035Xf3Ev/DE","mYO4SWMN6UcZTXcR","P6a43HjVFSwCtQ/8","NDVX+W1B3UyICN8a","iVEJgyhOHp5qeYRl","vTpB7tdBgrcHkkDy","62bpj6DQaElUXrlj","Ao8LK8Esa/ujIdxH","INQaH5XBdb+9Ozo2","/5P5KSy/KftPbR5I","cR5g2TK+Qle5L5Ez"],"len":[4194320,4194320,4194320,4194320,4194320,4194320,4194320,4194320,4194320,4194320,4194320,4194320,704293],"files":[{"f":"data/p0.bin","n":4},{"f":"data/p1.bin","n":4},{"f":"data/p2.bin","n":5}]};
+var META={"v":1,"it":600000,"salt":"/gGUY8IQye++5DlHjLI7Xg==","gz":true,"iv":["8DJbPjpo7eNpD0wh"],"len":[1844196],"lazy":true,"files":[{"f":"data/p0.bin","n":1}]};
 var LS="afmw-site-key";
 var $=function(i){return document.getElementById(i)};
 function b64(s){var b=atob(s),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}
@@ -66,7 +66,6 @@ async function pieces(){
       var buf=new Uint8Array(await r.arrayBuffer());
       out.push(buf);
     }
-    // cut downloaded files into pieces by recorded lengths
     var all=[],p=0,fi=0,pos=0;
     for(i=0;i<META.len.length;i++){
       while(pos>=out[fi].length){fi++;pos=0}
@@ -102,7 +101,32 @@ async function open(raw,remember){
   var html=await new Response(stream).text();
   if(remember){try{localStorage.setItem(LS,JSON.stringify({s:META.salt,k:ub64(raw)}))}catch(e){}}
   if(!/rel=["']?(shortcut )?icon/i.test(html.slice(0,4000)))html=html.replace(/<head[^>]*>/i,function(m){return m+'<link rel="icon" href="data:,">'});
-  document.open();document.write(html);document.close();
+  var lazyFn=null;
+  if(META.lazy){
+    var cache=new Map(),inflight=new Map(),enc=new TextEncoder();
+    lazyFn=function(k){
+      if(cache.has(k))return Promise.resolve(cache.get(k));
+      if(inflight.has(k))return inflight.get(k);
+      var p=(async function(){
+        var m=window.AFM_LAZY_MANIFEST&&window.AFM_LAZY_MANIFEST[k];
+        if(!m)throw new Error("missing:"+k);
+        var res=await fetch(m.f,{cache:"no-cache"});
+        if(!res.ok)throw new Error("fetch:"+k);
+        var ct=new Uint8Array(await res.arrayBuffer());
+        var pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:b64(m.iv),additionalData:enc.encode(k)},key,ct);
+        var u8=new Uint8Array(pt);
+        cache.set(k,u8);
+        inflight.delete(k);
+        return u8;
+      })();
+      inflight.set(k,p);
+      return p;
+    };
+  }
+  document.open();
+  if(lazyFn)window.__AFM_FETCH_GZ_BYTES=lazyFn;
+  document.write(html);
+  document.close();
 }
 function explain(e){
   if(e&&e.bad)return "Incorrect password. Please try again.";
